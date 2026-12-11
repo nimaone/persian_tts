@@ -49,7 +49,7 @@ pocket-tts-farsi-v2 (FlowLM ۶ لایه) با ONNX خالص (بدون torch) و 
 |---|---|---|
 | وابستگی‌ها | onnxruntime، numpy، scipy، soundfile، sentencepiece | torch، transformers، pocket-tts، soundfile |
 | حجم وابستگی‌های نصب‌شده (ویندوز) | **~۲۵۰MB** حداقلِ زمان اجرا — onnxruntime ۵۴ + numpy ۵۴ + scipy ۱۳۴ + sentencepiece + soundfile (scipy فقط برای resample صدای مرجع استفاده می‌شود ولی فعلاً import غیرشرطی است)؛ نصب کامل با `requirements.txt` ~۴۰۰MB است چون بسته‌های ساخت پکیج (onnx/onnxscript) را هم می‌آورد | **~۱٫۲GB** — torch ۵۳۶ + transformers ۱۱۲ + pocket-tts (این محیط torch نسخهٔ CPU دارد؛ نصب پیشفرض torch با CUDA بزرگتر است) |
-| بستهٔ مدل | `model/onnx/` — ۴۶۹MB: ۴ گراف ONNX + `weights.npz` + `decode_state_init.npz` | `model/v2/` ۴۲۰MB + `model/g2p/` ۳۲MB |
+| بستهٔ مدل | `model/onnx/` — ۴۶۹MB: ۴ گراف ONNX + `weights.npz` + `decode_state_init.npz` + `tokenizer_ph.model` و `normalize_fa.py` | `model/v2/` ۴۲۰MB + `model/g2p/` ۳۲MB |
 | GPU | **لازم نیست** — فقط `CPUExecutionProvider` | لازم نیست (نسخهٔ CPUِ torch) |
 | سیستم‌عامل / معماری | هر چیزی که ORT پشتیبانی می‌کند: ویندوز، لینوکس، macOS روی x64 و ARM64 | ویندوز، لینوکس، macOS (فقط در پایتون) |
 | استفاده از زبان‌های دیگر | بله — پکیج ONNX استاندارد در C#/.NET، جاوا، Node.js و موبایل | خیر (فقط پایتون) |
@@ -128,9 +128,9 @@ pip install -r requirements-gpu.txt
 persian_tts/
 ├── env/               محیط مجازی پایتون (torch, transformers, pocket-tts)
 ├── model/
-│   ├── v2/            مدل اصلی TTS (mehdi-hf/pocket-tts-farsi-v2)؛ tokenizer_ph.model و normalize_fa.py آن برای مسیر ONNX هم لازم است
+│   ├── v2/            مدل اصلی TTS (mehdi-hf/pocket-tts-farsi-v2) — فقط مسیر torch
 │   ├── g2p/           مدل G2P فارسی→فونم (mehdi-hf/Homo-GE2PE-Persian-HF)
-│   └── onnx/          پکیج ONNX یکپارچه (~۴۸۰MB) + manifest.json
+│   └── onnx/          پکیج ONNX یکپارچه (~۴۸۰MB): گراف‌ها + manifest.json + tokenizer_ph.model و normalize_fa.py
 ├── voices/            صداهای مرجع داخلی (≤ ۵ ثانیه)
 ├── output/            فایل‌های WAV تولیدشده (در گیت نیست)
 ├── uploads/           صداهای بارگذاری‌شده از طریق دمو (در گیت نیست)
@@ -173,20 +173,18 @@ python -m venv env
 > بک‌اسلش بنویسید (`.\env\Scripts\python.exe`)، یا اول `env\Scripts\activate` را اجرا
 > کنید و از آن به بعد به‌جای مسیر کامل فقط `python` و `hf` بنویسید.
 
-**۲) دانلود مدل‌ها از HuggingFace**
+**۲) دانلود پکیج ONNX از HuggingFace**
 
 ```bash
 ./env/Scripts/python.exe -m pip install -U "huggingface_hub[cli]"
-# پکیج ONNX: گراف‌ها و وزن‌ها (~۴۶۹MB) -> model/onnx
+# گراف‌ها، وزن‌ها، توکنایزر و نرمال‌ساز متن (~۴۶۹MB) -> model/onnx
 ./env/Scripts/hf.exe download Nimaone/pocket-tts-farsi-v2-onnx --local-dir model/onnx
-# توکنایزر و نرمال‌ساز متن (دو فایل کوچک) -> model/v2
-./env/Scripts/hf.exe download mehdi-hf/pocket-tts-farsi-v2 tokenizer_ph.model normalize_fa.py --local-dir model/v2
 ```
 
-> هر دو دانلود لازم است. پکیج ONNX فقط گراف‌ها و ثابت‌ها را دارد؛ `tokenizer_ph.model`
-> و `normalize_fa.py` از ریپوی مدل اصلی می‌آیند و کد آن‌ها را از `model/v2/` می‌خواند.
-> بدون آن‌ها خطای `NOT_FOUND: ...tokenizer_ph.model` یا
-> `ModuleNotFoundError: No module named 'normalize_fa'` می‌گیرید.
+> پکیج همه‌چیزِ لازم برای اجرا را دارد. `tokenizer_ph.model` و `normalize_fa.py` را کد از
+> خودِ پکیج می‌خواند؛ اگر در `model/v2/` هم باشند (مسیر torch) همان‌ها اولویت دارند.
+> پکیج را پیش‌تر دانلود کرده‌اید؟ همین دستور را دوباره اجرا کنید؛ فقط فایل‌های تازه
+> دانلود می‌شوند.
 
 **۳) اجرا**
 
@@ -195,8 +193,9 @@ python -m venv env
 ./env/Scripts/python.exe scripts/server.py   # دموی وب: http://127.0.0.1:8000
 ```
 
-> پکیج `Nimaone/pocket-tts-farsi-v2-onnx` شامل تمام گراف‌های ONNX، ثابت‌ها و manifest
-> است — همان محتویاتی که `scripts/export_unified.py` می‌سازد. نیازی به اجرای torch ندارید.
+> پکیج `Nimaone/pocket-tts-farsi-v2-onnx` شامل تمام گراف‌های ONNX، ثابت‌ها، manifest و دو
+> فایل کوچکِ `tokenizer_ph.model` و `normalize_fa.py` است — همان محتویاتی که
+> `scripts/export_unified.py` می‌سازد، به‌علاوهٔ آن دو فایل. نیازی به اجرای torch ندارید.
 
 ### مسیر torch (فقط برای توسعه و صحت‌سنجی)
 
@@ -396,6 +395,10 @@ curl -X POST localhost:8000/api/tts-phonemes \
 - صداهای بارگذاری‌شده در `uploads/voices/` ذخیره می‌شوند (در گیت نیستند).
 
 ## نکات مهم و رفع مشکل
+
+- **خطای `NOT_FOUND: ...tokenizer_ph.model` یا `ModuleNotFoundError: No module named 'normalize_fa'`**:
+  پکیج ONNXِ دانلودشده قدیمی است و آن دو فایل را ندارد؛ دستور دانلود مرحلهٔ ۲ را دوباره
+  اجرا کنید (فقط فایل‌های تازه دانلود می‌شوند).
 
 - **صدای مرجع**: حتماً ≤ ۵ ثانیه باشد؛ طولانی‌تر باعث می‌شود مدل جملهٔ خودش را ادامه
   دهد به جای متن شما. در دمو و موتور ONNX برش خودکار انجام می‌شود. صدایی که هجای

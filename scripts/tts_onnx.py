@@ -5,7 +5,7 @@
 # Persian text is auto-detected (Arabic-script codepoints) and phonemised
 # with the ONNX G2P (scripts/g2p_onnx.py); phoneme strings pass through.
 #
-# Package: model/onnx/ (see manifest.json)
+# Package: model/onnx/ (see manifest.json; also ships tokenizer_ph.model and normalize_fa.py)
 #
 # CLI:
 #   python scripts/tts_onnx.py "salAm hAle SomA Cetor ?ast" voices/male_news.wav out.wav
@@ -206,7 +206,7 @@ def plan_phrases(sentence: str, g2p, tokenizer=None) -> list[tuple[str, float]]:
         # is one text word but five G2P words (numbers expand); the raw
         # count wrongly vetoed such lead-ins.
         if tp not in cache:
-            from g2p_onnx import transliterate_text  # puts model/v2 on sys.path
+            from g2p_onnx import transliterate_text  # puts model/v2 (or the package) on sys.path
             from normalize_fa import normalize_for_model
             want = len(_letter_words(
                 normalize_for_model(transliterate_text(tp))
@@ -351,7 +351,13 @@ class OnnxTts:
         self.bos_voice = w["bos_before_voice"][0]  # [1, dim]
         self.emb_std, self.emb_mean = w["emb_std"], w["emb_mean"]
 
-        self.sp = spm.SentencePieceProcessor(model_file=str(BASE / "model" / "v2" / "tokenizer_ph.model"))
+        # phoneme tokenizer: the copy in model/v2 (the original model repo)
+        # wins so an existing setup keeps its exact behavior; otherwise the
+        # copy that ships inside the package
+        tok = BASE / "model" / "v2" / "tokenizer_ph.model"
+        if not tok.is_file():
+            tok = self.dir / "tokenizer_ph.model"
+        self.sp = spm.SentencePieceProcessor(model_file=str(tok))
         self.rng = np.random.default_rng(seed)
         # voice prompt KV caches, memoised by (path, mtime): encoding a
         # reference voice costs ~0.5 s and synthesis runs per SENTENCE —

@@ -4,7 +4,7 @@
 #   model/onnx/g2p_encoder.onnx   T5 encoder (token ids -> hidden)
 #   model/onnx/g2p_decoder.onnx   T5 decoder full-forward (ids + enc hidden -> logits)
 #   ByT5 tokenizer                byte -> id (id = byte + 3), pure python
-#   model/v2/normalize_fa.py      Persian normalization, pure python
+#   model/v2/normalize_fa.py      Persian normalization, pure python (or the copy inside model/onnx/)
 # Greedy decoding host-side (encoder is re-run once; decoder re-runs on the
 # growing sequence — the model is 2 layers, outputs are short, so this is
 # both fast and cache-free).
@@ -17,7 +17,11 @@ import onnxruntime as ort
 
 BASE = Path(__file__).resolve().parent.parent
 PKG = BASE / "model" / "onnx"
+# normalize_fa.py comes with the original model repo (model/v2, which wins
+# when present) and as a copy inside the ONNX package
 sys.path.insert(0, str(BASE / "model" / "v2"))
+if not (BASE / "model" / "v2" / "normalize_fa.py").is_file():
+    sys.path.insert(0, str(PKG))
 
 from normalize_fa import normalize_for_model
 

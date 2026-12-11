@@ -43,7 +43,7 @@ Both paths run the **same model** (identical weights from pocket-tts-farsi-v2); 
 |---|---|---|
 | Dependencies | onnxruntime (ONNX Runtime), numpy, scipy, soundfile, sentencepiece | torch, transformers, pocket-tts, soundfile |
 | Installed dependency size (Windows) | **~250MB** runtime minimum — onnxruntime 54 + numpy 54 + scipy 134 + sentencepiece + soundfile (scipy is only used for resampling reference audio but is unconditionally imported for now); a full `requirements.txt` install is ~400MB because it also pulls the package-build tools (onnx/onnxscript) | **~1.2GB** — torch 536 + transformers 112 + pocket-tts (this torch build is the CPU version; default torch install with CUDA is larger) |
-| Model package | `model/onnx/` — 469MB: 4 ONNX graphs + `weights.npz` + `decode_state_init.npz` | `model/v2/` 420MB + `model/g2p/` 32MB |
+| Model package | `model/onnx/` — 469MB: 4 ONNX graphs + `weights.npz` + `decode_state_init.npz` + `tokenizer_ph.model` + `normalize_fa.py` | `model/v2/` 420MB + `model/g2p/` 32MB |
 | GPU | **Not required** — only `CPUExecutionProvider` | Not required (CPU version of torch) |
 | OS / Architecture | Anything ORT supports: Windows, Linux, macOS on x64 and ARM64 | Windows, Linux, macOS (Python only) |
 | Other language use | Yes — ONNX package is standard in C#/.NET, Java, Node.js, and mobile | No (Python only) |
@@ -102,9 +102,9 @@ fastest route.
 persian_tts/
 ├── env/               Python virtual environment (torch, transformers, pocket-tts)
 ├── model/
-│   ├── v2/            Main TTS model (mehdi-hf/pocket-tts-farsi-v2); its tokenizer_ph.model and normalize_fa.py are needed by the ONNX path too
+│   ├── v2/            Main TTS model (mehdi-hf/pocket-tts-farsi-v2) — torch path only
 │   ├── g2p/           Persian→phoneme G2P model (mehdi-hf/Homo-GE2PE-Persian-HF)
-│   └── onnx/          Integrated ONNX package (~480MB) + manifest.json
+│   └── onnx/          Integrated ONNX package (~480MB): graphs + manifest.json + tokenizer_ph.model + normalize_fa.py
 ├── voices/            Reference voices (≤ 5 seconds)
 ├── output/            Generated WAV files (not in git)
 ├── uploads/            Uploaded voices via demo (not in git)
@@ -142,17 +142,15 @@ python -m venv env
 
 > The `./env/Scripts/python.exe` form is for Git Bash and PowerShell. In cmd write it with backslashes (`.\env\Scripts\python.exe`), or run `env\Scripts\activate` first and then use plain `python` and `hf`.
 
-**2) Download the models from HuggingFace**
+**2) Download the ONNX package from HuggingFace**
 
 ```bash
 ./env/Scripts/python.exe -m pip install -U "huggingface_hub[cli]"
-# ONNX package: graphs and weights (~469MB) -> model/onnx
+# graphs, weights, text tokenizer and normalizer (~469MB) -> model/onnx
 ./env/Scripts/hf.exe download Nimaone/pocket-tts-farsi-v2-onnx --local-dir model/onnx
-# text tokenizer and normalizer (two small files) -> model/v2
-./env/Scripts/hf.exe download mehdi-hf/pocket-tts-farsi-v2 tokenizer_ph.model normalize_fa.py --local-dir model/v2
 ```
 
-> Both downloads are required. The ONNX package only holds the graphs and constants; `tokenizer_ph.model` and `normalize_fa.py` live in the original model repo, and the code loads them from `model/v2/`. Without them you get `NOT_FOUND: ...tokenizer_ph.model` or `ModuleNotFoundError: No module named 'normalize_fa'`.
+> The package holds everything needed to run. The code loads `tokenizer_ph.model` and `normalize_fa.py` from the package itself; when `model/v2/` has them too (torch path), that copy wins. Downloaded the package earlier? Run the same command again — only new files are fetched.
 
 **3) Run**
 
@@ -161,7 +159,7 @@ python -m venv env
 ./env/Scripts/python.exe scripts/server.py   # Web demo: http://127.0.0.1:8000
 ```
 
-> The `Nimaone/pocket-tts-farsi-v2-onnx` package includes all ONNX graphs, constants, and manifest — the same contents that `scripts/export_unified.py` produces. No need to run torch.
+> The `Nimaone/pocket-tts-farsi-v2-onnx` package includes all ONNX graphs, constants, the manifest, and the two small runtime files `tokenizer_ph.model` and `normalize_fa.py` — what `scripts/export_unified.py` produces plus those two files. No need to run torch.
 
 ### torch Path (Only for Development and Validation)
 
@@ -346,6 +344,8 @@ curl -X POST localhost:8000/api/tts-phonemes \
 - Uploaded voices are stored in `uploads/voices/` (not in git).
 
 ## Important Notes and Troubleshooting
+
+- **`NOT_FOUND: ...tokenizer_ph.model` or `ModuleNotFoundError: No module named 'normalize_fa'`**: the downloaded ONNX package is an older one without those two files; run the download command of step 2 again (only new files are fetched).
 
 - **Reference voice**: Must be ≤ 5 seconds; longer causes the model to continue its own sentence instead of your text. In the demo and ONNX engine automatic trimming is performed. Voices whose first syllable is much louder than the rest are also automatically corrected (otherwise the model replays each part starting from its first word). This automatic fix is not enough for every voice; if one reference voice produces speech unrelated to your text, switch to another voice.
 - **Repetition or corrupted output**: The ONNX engine generates each chunk up to 3 times and picks the best (silence, burst-silence, dropped words, abnormal length, mid-sentence pause). If it is still problematic, run again — it is random. For exact reproduction, use `--seed 42`.
