@@ -8,7 +8,7 @@
 # Package: model/onnx/ (see manifest.json)
 #
 # CLI:
-#   python scripts/tts_onnx.py "salAm hAle SomA Cetor ?ast" voices/male_hello.wav out.wav
+#   python scripts/tts_onnx.py "salAm hAle SomA Cetor ?ast" voices/male_news.wav out.wav
 import argparse
 import json
 import os
@@ -1024,7 +1024,10 @@ def main():
     ap.add_argument("text", nargs="?", default="سلام، حال شما چطور است؟",
                     help="Persian text or phonemes")
     ap.add_argument("voice", nargs="?",
-                    default=str(BASE / "voices" / "male_hello.wav"),
+                    # male_hello is deliberately not the default: with that
+                    # prompt the model often replays the reference's own words
+                    # instead of the text (#3)
+                    default=str(BASE / "voices" / "male_news.wav"),
                     help="reference voice WAV")
     ap.add_argument("out", nargs="?",
                     default=str(BASE / "output" / "tts_onnx.wav"),

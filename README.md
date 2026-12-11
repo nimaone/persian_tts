@@ -48,7 +48,7 @@ pocket-tts-farsi-v2 (FlowLM ۶ لایه) با ONNX خالص (بدون torch) و 
 | معیار | مسیر ONNX (توصیه‌شده) | مسیر PyTorch (مرجع) |
 |---|---|---|
 | وابستگی‌ها | onnxruntime، numpy، scipy، soundfile، sentencepiece | torch، transformers، pocket-tts، soundfile |
-| حجم وابستگی‌های نصب‌شده (ویندوز) | **~۲۰۰MB** — onnxruntime ۴۶ + numpy ۳۴ + scipy ۱۱۵ + sentencepiece + soundfile (scipy فقط برای resample صدای مرجع استفاده می‌شود ولی فعلاً import غیرشرطی است) | **~۱٫۲GB** — torch ۵۳۶ + transformers ۱۱۲ + pocket-tts (این محیط torch نسخهٔ CPU دارد؛ نصب پیشفرض torch با CUDA بزرگتر است) |
+| حجم وابستگی‌های نصب‌شده (ویندوز) | **~۲۵۰MB** حداقلِ زمان اجرا — onnxruntime ۵۴ + numpy ۵۴ + scipy ۱۳۴ + sentencepiece + soundfile (scipy فقط برای resample صدای مرجع استفاده می‌شود ولی فعلاً import غیرشرطی است)؛ نصب کامل با `requirements.txt` ~۴۰۰MB است چون بسته‌های ساخت پکیج (onnx/onnxscript) را هم می‌آورد | **~۱٫۲GB** — torch ۵۳۶ + transformers ۱۱۲ + pocket-tts (این محیط torch نسخهٔ CPU دارد؛ نصب پیشفرض torch با CUDA بزرگتر است) |
 | بستهٔ مدل | `model/onnx/` — ۴۶۹MB: ۴ گراف ONNX + `weights.npz` + `decode_state_init.npz` | `model/v2/` ۴۲۰MB + `model/g2p/` ۳۲MB |
 | GPU | **لازم نیست** — فقط `CPUExecutionProvider` | لازم نیست (نسخهٔ CPUِ torch) |
 | سیستم‌عامل / معماری | هر چیزی که ORT پشتیبانی می‌کند: ویندوز، لینوکس، macOS روی x64 و ARM64 | ویندوز، لینوکس، macOS (فقط در پایتون) |
@@ -128,7 +128,7 @@ pip install -r requirements-gpu.txt
 persian_tts/
 ├── env/               محیط مجازی پایتون (torch, transformers, pocket-tts)
 ├── model/
-│   ├── v2/            مدل اصلی TTS (mehdi-hf/pocket-tts-farsi-v2)
+│   ├── v2/            مدل اصلی TTS (mehdi-hf/pocket-tts-farsi-v2)؛ tokenizer_ph.model و normalize_fa.py آن برای مسیر ONNX هم لازم است
 │   ├── g2p/           مدل G2P فارسی→فونم (mehdi-hf/Homo-GE2PE-Persian-HF)
 │   └── onnx/          پکیج ONNX یکپارچه (~۴۸۰MB) + manifest.json
 ├── voices/            صداهای مرجع داخلی (≤ ۵ ثانیه)
@@ -155,22 +155,38 @@ persian_tts/
 
 پکیج آمادهٔ ONNX از HuggingFace دانلود می‌شود؛ نیازی به torch یا ساخت پکیج نیست.
 
-**۱) محیط مجازی و وابستگی‌های سبک (~۲۰۰MB)**
+> **نسخهٔ پایتون: ۳٫۱۱ تا ۳٫۱۴.** `onnxruntime` (تا نسخهٔ ۱٫۳۲) برای پایتون ۳٫۱۵ wheel ندارد
+> و نصب آن شکست می‌خورد؛ روی پایتون ۳٫۱۰ و پایین‌تر pip نسخهٔ قدیمی‌تر (۱٫۲۳) را نصب می‌کند
+> که با این پروژه تست نشده است. در ویندوز اگر چند نسخهٔ پایتون نصب دارید، محیط را با
+> نسخهٔ دلخواه بسازید: `py -3.12 -m venv env`.
 
-```bash
-python -m venv env
-./env/Scripts/python.exe -m pip install onnxruntime numpy scipy soundfile sentencepiece
-./env/Scripts/python.exe -m pip install fastapi uvicorn
-```
-
-**۲) کلون پروژه و دانلود پکیج ONNX از HuggingFace**
+**۱) کلون پروژه و محیط مجازی (وابستگی‌ها ~۴۰۰MB)**
 
 ```bash
 git clone https://github.com/nimaone/persian_tts
 cd persian_tts
-./env/Scripts/python.exe -m pip install -U "huggingface_hub[cli]"
-hf download Nimaone/pocket-tts-farsi-v2-onnx --local-dir model/onnx
+python -m venv env
+./env/Scripts/python.exe -m pip install -r requirements.txt
 ```
+
+> مسیر `./env/Scripts/python.exe` برای Git Bash و PowerShell است. در cmd همان را با
+> بک‌اسلش بنویسید (`.\env\Scripts\python.exe`)، یا اول `env\Scripts\activate` را اجرا
+> کنید و از آن به بعد به‌جای مسیر کامل فقط `python` و `hf` بنویسید.
+
+**۲) دانلود مدل‌ها از HuggingFace**
+
+```bash
+./env/Scripts/python.exe -m pip install -U "huggingface_hub[cli]"
+# پکیج ONNX: گراف‌ها و وزن‌ها (~۴۶۹MB) -> model/onnx
+./env/Scripts/hf.exe download Nimaone/pocket-tts-farsi-v2-onnx --local-dir model/onnx
+# توکنایزر و نرمال‌ساز متن (دو فایل کوچک) -> model/v2
+./env/Scripts/hf.exe download mehdi-hf/pocket-tts-farsi-v2 tokenizer_ph.model normalize_fa.py --local-dir model/v2
+```
+
+> هر دو دانلود لازم است. پکیج ONNX فقط گراف‌ها و ثابت‌ها را دارد؛ `tokenizer_ph.model`
+> و `normalize_fa.py` از ریپوی مدل اصلی می‌آیند و کد آن‌ها را از `model/v2/` می‌خواند.
+> بدون آن‌ها خطای `NOT_FOUND: ...tokenizer_ph.model` یا
+> `ModuleNotFoundError: No module named 'normalize_fa'` می‌گیرید.
 
 **۳) اجرا**
 
@@ -197,7 +213,7 @@ python -m venv env
 
 - **مسیر torch** (`scripts/tts.py`): `pocket-tts`، `transformers`، `soundfile`
 - **مسیر ONNX** (`scripts/tts_onnx.py` و دمو): `onnxruntime`، `numpy`، `scipy`،
-  `soundfile`، `sentencepiece` (+ `fastapi`/`uvicorn` برای سرور، `onnx`/`onnxscript`
+  `soundfile`، `sentencepiece` (+ `fastapi`/`uvicorn`/`pydantic`/`typer`/`python-multipart` برای سرور، `onnx`/`onnxscript`
   و `pedalboard` فقط برای ساخت مجدد پکیج و کنترل سرعت)
 
 **۲) دانلود مدل‌ها از HuggingFace** (در دسترس است، بدون پراکسی)
@@ -220,7 +236,7 @@ for f in config.json generation_config.json tokenizer_config.json added_tokens.j
 
 > **نکته:** مرحلهٔ ۳ به torch نیاز دارد چون گراف‌ها را از مدل اصلی export می‌کند، اما
 > *خروجی* آن (`model/onnx/`) کاملاً بدون torch اجرا می‌شود. وقتی پکیج ساخته شد، می‌توانید
-> مسیر ONNX را با همان وابستگی‌های ~۲۰۰MB اجرا کنید.
+> مسیر ONNX را با همان وابستگی‌ها اجرا کنید.
 
 ## دموی وب (UI)
 
@@ -277,6 +293,9 @@ for f in config.json generation_config.json tokenizer_config.json added_tokens.j
 | `voices/female_narration.wav` | بانو · روایت | صدای زن، روایت‌گر |
 | `voices/male_news.wav` | آقا · خبری | صدای مرد، لحن خبرگزاری |
 
+> `male_hello.wav` با بعضی متن‌ها به‌جای خواندن متن، حرف خودِ صدای مرجع را می‌گوید
+> (ایشوی #3). تا رفع آن، `male_news.wav` یا `female_narration.wav` را انتخاب کنید.
+
 محدودیت دمو: حداکثر ۸۰۰ نویسه متن در هر درخواست.
 
 ## استفاده از خط فرمان
@@ -290,7 +309,7 @@ for f in config.json generation_config.json tokenizer_config.json added_tokens.j
 | آرگومان | پیشفرض | توضیح |
 |---|---|---|
 | متن | `سلام، حال شما چطور است؟` | متن فارسی **یا** رشتهٔ فونم (خودکار تشخیص داده می‌شود) |
-| صدای مرجع | `voices/male_hello.wav` | فایل WAV مرجع (≤ ۵ ثانیه) |
+| صدای مرجع | `voices/male_news.wav` | فایل WAV مرجع (≤ ۵ ثانیه) |
 | خروجی | `output/tts_onnx.wav` | مسیر فایل خروجی |
 | `--seed N` | تصادفی | برای بازتولید دقیق یک خروجی |
 | `--pack` | خالی | حالت «یکپارچه و روان» (ادغام عبارات ویرگولی) |
@@ -318,13 +337,13 @@ import sys; sys.path.insert(0, "scripts")
 # مسیر ONNX (بدون torch)
 from tts_onnx import OnnxTts
 eng = OnnxTts()                       # seed= برای بازتولید
-audio = eng.synthesize_text("سلام دنیا", "voices/male_hello.wav", mode="pack")
+audio = eng.synthesize_text("سلام دنیا", "voices/male_news.wav", mode="pack")
 # یا مستقیماً روی فونم: eng.synthesize("salAm donyA", voice, pace=1.0)
 
 # مسیر torch
 from persian_tts import load_g2p, load_tts, synthesize
 g2p = load_g2p(); tts = load_tts()
-synthesize("سلام دنیا", "voices/male_hello.wav", "output/x.wav", tts=tts, g2p=g2p)
+synthesize("سلام دنیا", "voices/male_news.wav", "output/x.wav", tts=tts, g2p=g2p)
 
 # G2P بهتنهایی
 from g2p_onnx import OnnxG2P
@@ -352,7 +371,7 @@ print(OnnxG2P().phonemise("اقتصاد آمریکا"))   # -> "?eqtesAde ?Amrik
 ```bash
 curl -X POST localhost:8000/api/tts \
   -H 'Content-Type: application/json' \
-  -d '{"text":"سلام، حال شما چطور است؟","voice":"male_hello.wav","mode":"pack"}'
+  -d '{"text":"سلام، حال شما چطور است؟","voice":"male_news.wav","mode":"pack"}'
 # -> {"id":"a1b2c3d4e5f6","phonemes":"salAm hAle SomA Cetor ?ast","duration":2.41,...}
 # صدا:  curl localhost:8000/api/audio/a1b2c3d4e5f6 --output out.wav
 
@@ -365,7 +384,7 @@ curl -X POST localhost:8000/api/phonemize \
 # ساخت صدا از فونم اصلاح‌شده:
 curl -X POST localhost:8000/api/tts-phonemes \
   -H 'Content-Type: application/json' \
-  -d '{"phonemes":"?avvalin test rA ?anjAm dAdam","voice":"male_hello.wav"}'
+  -d '{"phonemes":"?avvalin test rA ?anjAm dAdam","voice":"male_news.wav"}'
 # -> {"id":"b2c3d4e5f6a1","phonemes":"?avvalin test rA ?anjAm dAdam","duration":1.57,...}
 ```
 
@@ -381,7 +400,8 @@ curl -X POST localhost:8000/api/tts-phonemes \
 - **صدای مرجع**: حتماً ≤ ۵ ثانیه باشد؛ طولانی‌تر باعث می‌شود مدل جملهٔ خودش را ادامه
   دهد به جای متن شما. در دمو و موتور ONNX برش خودکار انجام می‌شود. صدایی که هجای
   اولش بسیار بلندتر از بقیه است نیز بهطور خودکار اصلاح می‌شود (در غیر این صورت مدل
-  آن شروع را روی کلمهٔ اول هر بخش بازتولید می‌کند).
+  آن شروع را روی کلمهٔ اول هر بخش بازتولید می‌کند). این اصلاح برای همهٔ صداها کافی
+  نیست؛ اگر با یک صدای مرجع خروجی بی‌ربط به متن شد، صدای مرجع را عوض کنید.
 - **تکرار یا خروجی معیوب**: موتور ONNX هر بخش را تا ۳ بار تولید می‌کند و بهترین را
   برمی‌گزیند (سکوت، انفجار-سکوت، کلمات افتاده، طول غیرعادی، سکوت میان‌جمله). اگر باز
   هم مشکل بود، دوباره اجرا کنید — تصادفی است. برای بازتولید دقیق `--seed 42` بدهید.

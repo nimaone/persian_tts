@@ -42,7 +42,7 @@ Both paths run the **same model** (identical weights from pocket-tts-farsi-v2); 
 | Criterion | ONNX path (recommended) | PyTorch path (reference) |
 |---|---|---|
 | Dependencies | onnxruntime (ONNX Runtime), numpy, scipy, soundfile, sentencepiece | torch, transformers, pocket-tts, soundfile |
-| Installed dependency size (Windows) | **~200MB** — onnxruntime 46 + numpy 34 + scipy 115 + sentencepiece + soundfile (scipy is only used for resampling reference audio but is unconditionally imported for now) | **~1.2GB** — torch 536 + transformers 112 + pocket-tts (this torch build is the CPU version; default torch install with CUDA is larger) |
+| Installed dependency size (Windows) | **~250MB** runtime minimum — onnxruntime 54 + numpy 54 + scipy 134 + sentencepiece + soundfile (scipy is only used for resampling reference audio but is unconditionally imported for now); a full `requirements.txt` install is ~400MB because it also pulls the package-build tools (onnx/onnxscript) | **~1.2GB** — torch 536 + transformers 112 + pocket-tts (this torch build is the CPU version; default torch install with CUDA is larger) |
 | Model package | `model/onnx/` — 469MB: 4 ONNX graphs + `weights.npz` + `decode_state_init.npz` | `model/v2/` 420MB + `model/g2p/` 32MB |
 | GPU | **Not required** — only `CPUExecutionProvider` | Not required (CPU version of torch) |
 | OS / Architecture | Anything ORT supports: Windows, Linux, macOS on x64 and ARM64 | Windows, Linux, macOS (Python only) |
@@ -102,7 +102,7 @@ fastest route.
 persian_tts/
 ├── env/               Python virtual environment (torch, transformers, pocket-tts)
 ├── model/
-│   ├── v2/            Main TTS model (mehdi-hf/pocket-tts-farsi-v2)
+│   ├── v2/            Main TTS model (mehdi-hf/pocket-tts-farsi-v2); its tokenizer_ph.model and normalize_fa.py are needed by the ONNX path too
 │   ├── g2p/           Persian→phoneme G2P model (mehdi-hf/Homo-GE2PE-Persian-HF)
 │   └── onnx/          Integrated ONNX package (~480MB) + manifest.json
 ├── voices/            Reference voices (≤ 5 seconds)
@@ -129,22 +129,30 @@ persian_tts/
 
 The ONNX package is downloaded from HuggingFace; no need for torch or building the package.
 
-**1) Virtual environment and lightweight dependencies (~200MB)**
+> **Python 3.11 to 3.14.** `onnxruntime` (up to 1.32) publishes no wheels for Python 3.15, so the install fails there; on Python 3.10 or older pip installs an older release (1.23) that is untested with this project. On Windows, to build the environment with a specific interpreter use `py -3.12 -m venv env`.
 
-```bash
-python -m venv env
-./env/Scripts/python.exe -m pip install onnxruntime numpy scipy soundfile sentencepiece
-./env/Scripts/python.exe -m pip install fastapi uvicorn
-```
-
-**2) Clone the project and download the ONNX package from HuggingFace**
+**1) Clone the project and create the environment (~400MB of dependencies)**
 
 ```bash
 git clone https://github.com/nimaone/persian_tts
 cd persian_tts
-./env/Scripts/python.exe -m pip install -U "huggingface_hub[cli]"
-hf download Nimaone/pocket-tts-farsi-v2-onnx --local-dir model/onnx
+python -m venv env
+./env/Scripts/python.exe -m pip install -r requirements.txt
 ```
+
+> The `./env/Scripts/python.exe` form is for Git Bash and PowerShell. In cmd write it with backslashes (`.\env\Scripts\python.exe`), or run `env\Scripts\activate` first and then use plain `python` and `hf`.
+
+**2) Download the models from HuggingFace**
+
+```bash
+./env/Scripts/python.exe -m pip install -U "huggingface_hub[cli]"
+# ONNX package: graphs and weights (~469MB) -> model/onnx
+./env/Scripts/hf.exe download Nimaone/pocket-tts-farsi-v2-onnx --local-dir model/onnx
+# text tokenizer and normalizer (two small files) -> model/v2
+./env/Scripts/hf.exe download mehdi-hf/pocket-tts-farsi-v2 tokenizer_ph.model normalize_fa.py --local-dir model/v2
+```
+
+> Both downloads are required. The ONNX package only holds the graphs and constants; `tokenizer_ph.model` and `normalize_fa.py` live in the original model repo, and the code loads them from `model/v2/`. Without them you get `NOT_FOUND: ...tokenizer_ph.model` or `ModuleNotFoundError: No module named 'normalize_fa'`.
 
 **3) Run**
 
@@ -169,7 +177,7 @@ python -m venv env
 `requirements.txt` has two sections; you can install only the needed one:
 
 - **torch path** (`scripts/tts.py`): `pocket-tts`, `transformers`, `soundfile`
-- **ONNX path** (`scripts/tts_onnx.py` and demo): `onnxruntime`, `numpy`, `scipy`, `soundfile`, `sentencepiece` (+ `fastapi`/`uvicorn` for server, `onnx`/`onnxscript` and `pedalboard` only for rebuilding package and speed control)
+- **ONNX path** (`scripts/tts_onnx.py` and demo): `onnxruntime`, `numpy`, `scipy`, `soundfile`, `sentencepiece` (+ `fastapi`/`uvicorn`/`pydantic`/`typer`/`python-multipart` for the server, `onnx`/`onnxscript` and `pedalboard` only for rebuilding the package and speed control)
 
 **2) Download models from HuggingFace** (available, no proxy needed)
 
@@ -189,7 +197,7 @@ for f in config.json generation_config.json tokenizer_config.json added_tokens.j
 ./env/Scripts/python.exe scripts/export_unified.py
 ```
 
-> **Note:** Step 3 requires torch because it exports the graphs from the main model, but the *output* (`model/onnx/`) runs completely without torch. Once the package is built, you can run the ONNX path with the same ~200MB dependencies.
+> **Note:** Step 3 requires torch because it exports the graphs from the main model, but the *output* (`model/onnx/`) runs completely without torch. Once the package is built, you can run the ONNX path with the same dependencies.
 
 ## Web Demo (UI)
 
@@ -238,6 +246,8 @@ Built-in reference voices:
 | `voices/female_narration.wav` | بانو · روایت | Female voice, narrator |
 | `voices/male_news.wav` | آقا · خبری | Male voice, news tone |
 
+> With some texts `male_hello.wav` speaks the reference clip's own words instead of your text (issue #3). Until that is fixed, pick `male_news.wav` or `female_narration.wav`.
+
 Demo limit: maximum 800 characters of text per request.
 
 ## Command Line Usage
@@ -251,7 +261,7 @@ Demo limit: maximum 800 characters of text per request.
 | Argument | Default | Description |
 |---|---|---|
 | Text | `سلام، حال شما چطور است؟` | Persian text **or** phoneme string (auto-detected) |
-| Reference voice | `voices/male_hello.wav` | Reference WAV file (≤ 5 seconds) |
+| Reference voice | `voices/male_news.wav` | Reference WAV file (≤ 5 seconds) |
 | Output | `output/tts_onnx.wav` | Output file path |
 | `--seed N` | Random | For exact reproduction of output |
 | `--pack` | Empty | "Smooth and continuous" mode (merge comma phrases) |
@@ -277,13 +287,13 @@ import sys; sys.path.insert(0, "scripts")
 # ONNX path (without torch)
 from tts_onnx import OnnxTts
 eng = OnnxTts()                       # seed= for reproduction
-audio = eng.synthesize_text("سلام دنیا", "voices/male_hello.wav", mode="pack")
+audio = eng.synthesize_text("سلام دنیا", "voices/male_news.wav", mode="pack")
 # Or directly on phonemes: eng.synthesize("salAm donyA", voice, pace=1.0)
 
 # torch path
 from persian_tts import load_g2p, load_tts, synthesize
 g2p = load_g2p(); tts = load_tts()
-synthesize("سلام دنیا", "voices/male_hello.wav", "output/x.wav", tts=tts, g2p=g2p)
+synthesize("سلام دنیا", "voices/male_news.wav", "output/x.wav", tts=tts, g2p=g2p)
 
 # G2P only
 from g2p_onnx import OnnxG2P
@@ -311,7 +321,7 @@ Example:
 ```bash
 curl -X POST localhost:8000/api/tts \
   -H 'Content-Type: application/json' \
-  -d '{"text":"سلام، حال شما چطور است؟","voice":"male_hello.wav","mode":"pack"}'
+  -d '{"text":"سلام، حال شما چطور است؟","voice":"male_news.wav","mode":"pack"}'
 # -> {"id":"a1b2c3d4e5f6","phonemes":"salAm hAle SomA Cetor ?ast","duration":2.41,...}
 # Audio:  curl localhost:8000/api/audio/a1b2c3d4e5f6 --output out.wav
 
@@ -324,7 +334,7 @@ curl -X POST localhost:8000/api/phonemize \
 # Generate speech from corrected phonemes:
 curl -X POST localhost:8000/api/tts-phonemes \
   -H 'Content-Type: application/json' \
-  -d '{"phonemes":"?avvalin test rA ?anjAm dAdam","voice":"male_hello.wav"}'
+  -d '{"phonemes":"?avvalin test rA ?anjAm dAdam","voice":"male_news.wav"}'
 # -> {"id":"b2c3d4e5f6a1","phonemes":"?avvalin test rA ?anjAm dAdam","duration":1.57,...}
 ```
 
@@ -337,7 +347,7 @@ curl -X POST localhost:8000/api/tts-phonemes \
 
 ## Important Notes and Troubleshooting
 
-- **Reference voice**: Must be ≤ 5 seconds; longer causes the model to continue its own sentence instead of your text. In the demo and ONNX engine automatic trimming is performed. Voices whose first syllable is much louder than the rest are also automatically corrected (otherwise the model replays each part starting from its first word).
+- **Reference voice**: Must be ≤ 5 seconds; longer causes the model to continue its own sentence instead of your text. In the demo and ONNX engine automatic trimming is performed. Voices whose first syllable is much louder than the rest are also automatically corrected (otherwise the model replays each part starting from its first word). This automatic fix is not enough for every voice; if one reference voice produces speech unrelated to your text, switch to another voice.
 - **Repetition or corrupted output**: The ONNX engine generates each chunk up to 3 times and picks the best (silence, burst-silence, dropped words, abnormal length, mid-sentence pause). If it is still problematic, run again — it is random. For exact reproduction, use `--seed 42`.
 - **Phonemes directly**: The model does not understand raw Persian text; always pass through `phonemise()` or `synthesize_text()`. (In the ONNX CLI, passing a phoneme string is also supported.)
 - **English words**: Persian text with English words (like "Windows", "network") is automatically converted to Persian script; otherwise they are removed.
